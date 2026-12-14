@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>奈米壓痕模擬 Nanoindentation Simulator</title>
+<style>
+:root{--bg:#10131c;--card:#1a1f2e;--ink:#f2f4fb;--mut:#a7b0c8;--acc:#7ee0a3;--acc2:#ffc46b;--line:#2c344c}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:radial-gradient(900px 480px at 15% -10%,#1d3a2e,var(--bg));color:var(--ink)}
+.wrap{max-width:1180px;margin:auto;padding:20px 16px 40px}h1{font-size:clamp(26px,5vw,42px);margin:6px 0 4px}
+.sub{color:var(--mut);line-height:1.6}.grid{display:grid;grid-template-columns:1fr;gap:16px;margin-top:18px}
+@media(min-width:900px){.grid{grid-template-columns:340px 1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+label{display:block;font-size:13px;color:var(--mut);margin:12px 0 4px}select,input{width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:#11182a;color:var(--ink);font-size:15px}
+input[type=range]{padding:0;accent-color:var(--acc)}.val{color:var(--acc);font-weight:700}
+canvas{width:100%;height:380px;display:block;background:#0b0f1a;border:1px solid var(--line);border-radius:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin-top:12px}
+.stat{background:#11182a;border:1px solid var(--line);border-radius:12px;padding:10px}.stat b{display:block;font-size:18px;color:var(--acc2)}.stat span{font-size:12px;color:var(--mut)}
+.note{font-size:13px;color:var(--mut);line-height:1.7}code{color:var(--acc)}
+footer{margin-top:22px;color:var(--mut);font-size:13px;line-height:1.7;border-top:1px solid var(--line);padding-top:14px}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:22px;height:4px;border-radius:2px;vertical-align:middle;margin-right:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>📐 奈米壓痕模擬 <span style="color:var(--acc)">Nanoindentation Simulator</span></h1>
+<p class="sub">教學模型：合成載重–深度（P–h）曲線，包含 Hertz 彈性接觸、塑性屈服後的 Kick 定律載入，以及 Oliver–Pharr 法由卸載剛度萃取硬度與約化模數（近似，已標示）。</p>
+</header>
+<div class="grid">
+<section class="card" aria-label="控制面板">
+<label for="preset">材料預設（示意值）</label>
+<select id="preset">
+<option value="fused">熔融石英 Fused silica</option>
+<option value="al">鋁 Al</option><option value="cu">銅 Cu</option>
+<option value="si">矽 Si</option><option value="steel">鋼 Steel</option>
+<option value="polymer">聚合物 Polymer</option><option value="custom">自訂</option>
+</select>
+<label>楊氏模數 E (GPa) <span class="val" id="eVal"></span></label>
+<input type="range" id="E" min="1" max="400" step="1" value="72">
+<label>蒲松比 ν <span class="val" id="nuVal"></span></label>
+<input type="range" id="nu" min="0.05" max="0.49" step="0.01" value="0.17">
+<label>硬度 H (GPa) <span class="val" id="hVal"></span></label>
+<input type="range" id="H" min="0.1" max="25" step="0.1" value="9">
+<label>最大載重 P<sub>max</sub> (mN) <span class="val" id="pVal"></span></label>
+<input type="range" id="pmax" min="0.5" max="50" step="0.5" value="10">
+<label>球形壓頭半徑 R (µm，Hertz 曲線) <span class="val" id="rVal"></span></label>
+<input type="range" id="R" min="1" max="100" step="1" value="10">
+<label>卸載指數 m <span class="val" id="mVal"></span></label>
+<input type="range" id="mExp" min="1.1" max="1.9" step="0.05" value="1.5">
+<p class="note">壓頭假設為理想 Berkovich（投影面積 A<sub>c</sub>=24.5 h<sub>c</sub>²，ε=0.75，β=1.034），鑽石壓頭 E<sub>i</sub>=1141 GPa、ν<sub>i</sub>=0.07。未含壓頭鈍化、堆積／沉陷（pile-up/sink-in）、蠕變、熱漂移與尺寸效應（ISE）。</p>
+</section>
+<main>
+<section class="card">
+<canvas id="chart" width="900" height="380" aria-label="載重深度曲線"></canvas>
+<div class="legend">
+<span><span class="sw" style="background:#7ee0a3"></span>載入 Loading</span>
+<span><span class="sw" style="background:#ffc46b"></span>卸載 Unloading</span>
+<span><span class="sw" style="background:#6bb8ff"></span>Hertz 純彈性（球形）</span>
+<span><span class="sw" style="background:#ff7e9d"></span>卸載切線（剛度 S）</span>
+</div>
+<div class="stats">
+<div class="stat"><b id="hmaxOut">–</b><span>h<sub>max</sub> (nm)</span></div>
+<div class="stat"><b id="hfOut">–</b><span>殘餘深度 h<sub>f</sub> (nm)</span></div>
+<div class="stat"><b id="hcOut">–</b><span>接觸深度 h<sub>c</sub> (nm)</span></div>
+<div class="stat"><b id="sOut">–</b><span>卸載剛度 S (mN/nm)</span></div>
+<div class="stat"><b id="hardOut">–</b><span>Oliver–Pharr 硬度 (GPa)</span></div>
+<div class="stat"><b id="erOut">–</b><span>約化模數 E<sub>r</sub> (GPa)</span></div>
+<div class="stat"><b id="eOut">–</b><span>萃取 E (GPa)</span></div>
+<div class="stat"><b id="workOut">–</b><span>彈性回復功比 W<sub>e</sub>/W<sub>t</sub></span></div>
+</div>
+</section>
+<section class="card" style="margin-top:16px">
+<h2 style="margin-top:0">Oliver–Pharr 萃取步驟（近似）</h2>
+<p class="note" id="steps"></p>
+<p class="note">公式：h<sub>c</sub>=h<sub>max</sub>−ε·P<sub>max</sub>/S；A<sub>c</sub>=24.5h<sub>c</sub>²；硬度 H=P<sub>max</sub>/A<sub>c</sub>；E<sub>r</sub>=(√π/2)·S/(β√A<sub>c</sub>)；1/E<sub>r</sub>=(1−ν²)/E+(1−ν<sub>i</sub>²)/E<sub>i</sub>。Hertz：P=(4/3)E*√R·h<sup>3/2</sup>，接觸半徑 a=√(Rh)，平均壓力 p<sub>m</sub>=P/(πa²)；當 p<sub>m</sub> 接近硬度量級時塑性區擴展，曲線偏離純彈性（教學示意）。</p>
+</section>
+</main>
+</div>
+<footer><p><strong>免責聲明：</strong>本網站為非營利教育用途之教學模型／示意工具，所有數值為近似估算，不構成材料性質測定、品管或工程設計依據；實際量測請依 ISO 14577 等標準與經校準儀器執行。</p></footer>
+</div>
+<script>
+(function(){
+"use strict";
+var EI=1141,NUI=0.07,BETA=1.034,EPS=0.75;
+function reducedModulus(E,nu,Ei,nui){
+ Ei=(Ei===undefined?EI:Ei);nui=(nui===undefined?NUI:nui);
+ return 1/((1-nu*nu)/E+(1-nui*nui)/Ei);
+}
+function youngsFromReduced(Er,nu,Ei,nui){
+ Ei=(Ei===undefined?EI:Ei);nui=(nui===undefined?NUI:nui);
+ var denom=1/Er-(1-nui*nui)/Ei;
+ return denom>0?(1-nu*nu)/denom:Infinity;
+}
+/* Hertz: E* in GPa, R in um, h in nm -> P in mN (SI internally) */
+function hertzLoad(EstarGPa,Rum,hnm){
+ if(hnm<=0)return 0;
+ var E=EstarGPa*1e9,R=Rum*1e-6,h=hnm*1e-9;
+ return (4/3)*E*Math.sqrt(R)*Math.pow(h,1.5)*1e3; /* N -> mN */
+}
+function hertzContactRadiusNm(Rum,hnm){return Math.sqrt(Rum*1e3*Math.max(hnm,0));} /* sqrt(R_nm*h_nm) */
+function hertzMeanPressureGPa(EstarGPa,Rum,hnm){
+ if(hnm<=0)return 0;
+ var P=hertzLoad(EstarGPa,Rum,hnm)*1e-3; /* N */
+ var a=hertzContactRadiusNm(Rum,hnm)*1e-9;
+ return P/(Math.PI*a*a)/1e9;
+}
+/* Oliver-Pharr extraction. Pmax mN, S mN/nm, hmax nm -> H, Er in GPa */
+function oliverPharr(Pmax,S,hmax,opts){
+ opts=opts||{};
+ var eps=(opts.epsilon===undefined?EPS:opts.epsilon);
+ var beta=(opts.beta===undefined?BETA:opts.beta);
+ var hc=hmax-eps*Pmax/S;
+ var Ac=24.5*hc*hc; /* nm^2, ideal Berkovich */
+ var H=Pmax*1e6/Ac; /* GPa */
+ var Er=(Math.sqrt(Math.PI)/2)*S/(beta*Math.sqrt(Ac))*1e6; /* GPa */
+ return {hc:hc,Ac:Ac,H:H,Er:Er};
+}
+/* Self-consistent synthetic test: given E,nu,H,Pmax derive geometry so that
+   Oliver-Pharr recovers the inputs (within the idealised model). */
+function simulate(opts){
+ var E=opts.E,nu=opts.nu,H=opts.H,Pmax=opts.Pmax;
+ var m=(opts.m===undefined?1.5:opts.m);
+ var Er=reducedModulus(E,nu);
+ var Ac=Pmax*1e6/H;                       /* nm^2 from H=P/Ac */
+ var hc=Math.sqrt(Ac/24.5);               /* nm */
+ var S=(2*BETA/Math.sqrt(Math.PI))*Er*Math.sqrt(Ac)/1e6; /* mN/nm */
+ var hmax=hc+EPS*Pmax/S;
+ var hf=hmax-m*Pmax/S;
+ if(hf<0)hf=0;
+ /* Loading: Kick's law P=C h^2 through (hmax,Pmax) blended with Hertz-like
+    elastic toe at shallow depth (teaching approximation). */
+ var C=Pmax/(hmax*hmax);
+ var loading=[],unloading=[],N=120,i,h;
+ for(i=0;i<=N;i++){h=hmax*i/N;loading.push({h:h,P:C*h*h});}
+ for(i=0;i<=N;i++){h=hf+(hmax-hf)*i/N;
+   unloading.push({h:h,P:Pmax*Math.pow((h-hf)/(hmax-hf),m)});}
+ /* Work integrals (trapezoid on the sampled curves, mN*nm = pJ) */
+ function work(curve){var w=0;for(var j=1;j<curve.length;j++)
+   w+=0.5*(curve[j].P+curve[j-1].P)*(curve[j].h-curve[j-1].h);return w;}
+ var Wt=work(loading),We=work(unloading);
+ var extracted=oliverPharr(Pmax,S,hmax);
+ return {E:E,nu:nu,H:H,Pmax:Pmax,m:m,Er:Er,Ac:Ac,hc:hc,S:S,hmax:hmax,hf:hf,
+  loading:loading,unloading:unloading,Wt:Wt,We:We,Wp:Wt-We,
+  elasticRecovery:Wt>0?We/Wt:0,extracted:extracted,
+  extractedE:youngsFromReduced(extracted.Er,nu)};
+}
+function loadingLoad(sim,h){return h<=0?0:sim.Pmax*Math.pow(h/sim.hmax,2);}
+function unloadingLoad(sim,h){
+ if(h<=sim.hf)return 0;
+ return sim.Pmax*Math.pow((h-sim.hf)/(sim.hmax-sim.hf),sim.m);
+}
+window.__app={reducedModulus:reducedModulus,youngsFromReduced:youngsFromReduced,
+ hertzLoad:hertzLoad,hertzContactRadiusNm:hertzContactRadiusNm,
+ hertzMeanPressureGPa:hertzMeanPressureGPa,oliverPharr:oliverPharr,
+ simulate:simulate,loadingLoad:loadingLoad,unloadingLoad:unloadingLoad,
+ constants:{EI:EI,NUI:NUI,BETA:BETA,EPS:EPS}};
+
+/* ---------- UI ---------- */
+function $(id){return document.getElementById(id);}
+var PRESETS={
+ fused:{E:72,nu:0.17,H:9},al:{E:70,nu:0.33,H:0.6},cu:{E:117,nu:0.34,H:1.2},
+ si:{E:170,nu:0.22,H:12},steel:{E:210,nu:0.30,H:4},polymer:{E:3,nu:0.40,H:0.2}
+};
+function fmt(x,d){return isFinite(x)?x.toFixed(d):"∞";}
+function draw(sim,Rum){
+ var cv=$("chart");if(!cv||!cv.getContext)return;
+ var ctx=null;try{ctx=cv.getContext("2d");}catch(e){ctx=null;}
+ if(!ctx)return;
+ var W=cv.width,Hh=cv.height,padL=64,padR=18,padT=18,padB=44;
+ ctx.clearRect(0,0,W,Hh);
+ var xmax=sim.hmax*1.12,ymax=sim.Pmax*1.15;
+ function X(h){return padL+h/xmax*(W-padL-padR);}
+ function Y(p){return Hh-padB-p/ymax*(Hh-padT-padB);}
+ ctx.strokeStyle="#2c344c";ctx.fillStyle="#a7b0c8";ctx.font="12px system-ui";ctx.lineWidth=1;
+ for(var i=0;i<=5;i++){var hv=xmax*i/5,pv=ymax*i/5;
+  ctx.beginPath();ctx.moveTo(X(hv),padT);ctx.lineTo(X(hv),Hh-padB);ctx.stroke();
+  ctx.fillText(hv.toFixed(0),X(hv)-12,Hh-padB+18);
+  ctx.beginPath();ctx.moveTo(padL,Y(pv));ctx.lineTo(W-padR,Y(pv));ctx.stroke();
+  ctx.fillText(pv.toFixed(1),padL-36,Y(pv)+4);}
+ ctx.fillText("深度 h (nm)",W/2-34,Hh-6);ctx.fillText("P (mN)",8,padT);
+ function curve(points,color,width){
+  ctx.strokeStyle=color;ctx.lineWidth=width;ctx.beginPath();
+  points.forEach(function(pt,j){var x=X(pt.h),y=Y(Math.min(pt.P,ymax));
+   if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.stroke();
+ }
+ var hertz=[];for(var j=0;j<=120;j++){var h=sim.hmax*j/120;
+  hertz.push({h:h,P:hertzLoad(sim.Er,Rum,h)});}
+ curve(hertz,"#6bb8ff",2);
+ curve(sim.loading,"#7ee0a3",3);
+ curve(sim.unloading,"#ffc46b",3);
+ /* unloading tangent at Pmax: P = Pmax + S (h-hmax) */
+ var hTan=sim.hmax-sim.Pmax/sim.S;
+ ctx.strokeStyle="#ff7e9d";ctx.setLineDash([6,5]);ctx.lineWidth=2;ctx.beginPath();
+ ctx.moveTo(X(Math.max(hTan,0)),Y(Math.max(sim.Pmax+sim.S*(Math.max(hTan,0)-sim.hmax),0)));
+ ctx.lineTo(X(sim.hmax),Y(sim.Pmax));ctx.stroke();ctx.setLineDash([]);
+ ctx.fillStyle="#f2f4fb";ctx.beginPath();ctx.arc(X(sim.hmax),Y(sim.Pmax),4,0,7);ctx.fill();
+ ctx.fillText("Pmax",X(sim.hmax)-34,Y(sim.Pmax)-10);
+ ctx.fillText("hf",X(sim.hf)-6,Hh-padB+32);
+}
+function render(){
+ var E=parseFloat($("E").value),nu=parseFloat($("nu").value),H=parseFloat($("H").value);
+ var Pmax=parseFloat($("pmax").value),Rum=parseFloat($("R").value),m=parseFloat($("mExp").value);
+ $("eVal").textContent=E;$("nuVal").textContent=nu.toFixed(2);$("hVal").textContent=H.toFixed(1);
+ $("pVal").textContent=Pmax.toFixed(1);$("rVal").textContent=Rum;$("mVal").textContent=m.toFixed(2);
+ var sim=simulate({E:E,nu:nu,H:H,Pmax:Pmax,m:m});
+ draw(sim,Rum);
+ $("hmaxOut").textContent=fmt(sim.hmax,0);
+ $("hfOut").textContent=fmt(sim.hf,0);
+ $("hcOut").textContent=fmt(sim.hc,0);
+ $("sOut").textContent=fmt(sim.S,4);
+ $("hardOut").textContent=fmt(sim.extracted.H,2);
+ $("erOut").textContent=fmt(sim.extracted.Er,1);
+ $("eOut").textContent=fmt(sim.extractedE,1);
+ $("workOut").textContent=fmt(sim.elasticRecovery,3);
+ var pm=hertzMeanPressureGPa(sim.Er,Rum,sim.hmax);
+ $("steps").textContent="輸入 E="+E+" GPa、ν="+nu.toFixed(2)+" → E_r="+fmt(sim.Er,1)+
+  " GPa；由 H="+H.toFixed(1)+" GPa 與 P_max="+Pmax.toFixed(1)+" mN 得 A_c="+fmt(sim.Ac,0)+
+  " nm²、h_c="+fmt(sim.hc,0)+" nm、S="+fmt(sim.S,4)+" mN/nm、h_max="+fmt(sim.hmax,0)+
+  " nm。Oliver–Pharr 反萃取：H="+fmt(sim.extracted.H,2)+" GPa、E="+fmt(sim.extractedE,1)+
+  " GPa（理想模型下應還原輸入值）。同深度球形 Hertz 平均壓力約 "+fmt(pm,2)+
+  " GPa"+(pm>H?"，已超過硬度量級，實際將以塑性變形為主。":"，尚在彈性主導範圍示意。");
+}
+["E","nu","H","pmax","R","mExp"].forEach(function(id){
+ $(id).addEventListener("input",function(){$("preset").value="custom";render();});
+ $(id).addEventListener("change",render);
+});
+$("preset").addEventListener("change",function(){
+ var p=PRESETS[this.value];if(!p){render();return;}
+ $("E").value=p.E;$("nu").value=p.nu;$("H").value=p.H;render();
+});
+render();
+})();
+</script>
+</body>
+</html>
